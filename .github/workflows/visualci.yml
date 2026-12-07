@@ -1,0 +1,38 @@
+name: VisualCI
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  snapshots:
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Setup .NET
+        uses: ./.github/actions/setup-dotnet-and-workloads
+
+      # The snapshot tests save every chart they draw to SnapshotsNew, whether
+      # or not it matches the committed snapshot; VisualCI compares those.
+      - name: Draw the snapshots
+        shell: pwsh
+        run: |
+          dotnet run --project tests/SnapshotTests/SnapshotTests.csproj -c Release
+          Get-ChildItem tests/SnapshotTests/bin/Release/net10.0/SnapshotsNew | Measure-Object | Select-Object -ExpandProperty Count
+          exit 0
+
+      - name: Send them to VisualCI
+        uses: DocSpring/visualci/clients/github-action@v0.2.35
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: tests/SnapshotTests/bin/Release/net10.0/SnapshotsNew
